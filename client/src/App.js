@@ -48,7 +48,8 @@ const PublicRoute = ({ children }) => {
   }
 
   if (user) {
-    return <Navigate to="/dashboard" replace />;
+    // Ensure we're using replace to prevent back navigation
+    return <Navigate to="/dashboard" replace={true} />;
   }
 
   return children;
@@ -88,9 +89,8 @@ function App() {
   }
 
   return (
-    <Router>
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 transition-colors duration-200">
-        <Routes>
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 transition-colors duration-200">
+      <Routes>
           {/* Public Routes */}
           <Route 
             path="/login" 
@@ -190,7 +190,7 @@ function App() {
           />
 
           {/* Default redirect */}
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/" element={<Navigate to="/login" replace />} />
           
           {/* 404 Route */}
           <Route 
@@ -211,9 +211,8 @@ function App() {
             } 
           />
         </Routes>
-      </div>
-    </Router>
-  );
+        </div>
+    );
 }
 
 export default App;

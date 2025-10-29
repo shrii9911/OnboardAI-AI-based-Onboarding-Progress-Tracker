@@ -25,11 +25,20 @@ const Dashboard = () => {
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
-      const response = await axios.get('/api/onboarding/dashboard');
+      const response = await axios.get(`${process.env.REACT_APP_API_URL || ''}/api/onboarding/dashboard`, {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem('token')}`
+        }
+      });
       setDashboardData(response.data);
+      
+      // Log alerts for overdue tasks
+      if (response.data.stats?.overdue > 0) {
+        console.warn(`Alert: ${response.data.stats.overdue} overdue tasks detected`);
+      }
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
-      setError('Failed to load dashboard data');
+      setError('Failed to load dashboard data. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -101,7 +110,7 @@ const Dashboard = () => {
       {/* Header */}
       <div>
         <h1 className="text-3xl font-bold text-gray-900 dark:text-white">
-          Welcome back, {user?.firstName}!
+          Welcome back, {user?.name || 'User'}!
         </h1>
         <p className="text-gray-600 dark:text-gray-400 mt-2">
           Here's an overview of your onboarding progress
@@ -208,7 +217,7 @@ const Dashboard = () => {
                     deadline.status === 'overdue' ? 'status-overdue' :
                     'status-pending'
                   }`}>
-                    {deadline.status.replace('_', ' ')}
+                    {(deadline.status || '').replace('_', ' ')}
                   </div>
                 </div>
               ))

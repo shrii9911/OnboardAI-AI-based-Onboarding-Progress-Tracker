@@ -49,6 +49,74 @@ A comprehensive, modern web application for tracking new employee onboarding pro
 - **Statistical Analysis** for completion time estimation
 - **Pattern Recognition** for delay prediction
 
+## 📋 Setup Instructions
+
+### Prerequisites
+- Node.js (v14+)
+- MongoDB (local or Atlas)
+- npm or yarn
+
+### Backend Setup
+1. Navigate to the server directory:
+   ```
+   cd server
+   ```
+
+2. Install dependencies:
+   ```
+   npm install
+   ```
+
+3. Create a `.env` file with the following variables:
+   ```
+   PORT=5000
+   MONGODB_URI=mongodb://localhost:27017/onboarding-ai
+   JWT_SECRET=your_jwt_secret_key
+   EMAIL_USER=your-email@gmail.com
+   EMAIL_PASS=your-app-password
+   ```
+
+4. Start the server:
+   ```
+   npm start
+   ```
+
+### Frontend Setup
+1. Navigate to the client directory:
+   ```
+   cd client
+   ```
+
+2. Install dependencies:
+   ```
+   npm install
+   ```
+
+3. Create a `.env` file with:
+   ```
+   REACT_APP_API_URL=http://localhost:5000
+   ```
+
+4. Start the development server:
+   ```
+   npm start
+   ```
+
+## 🚀 Deployment
+
+### Backend Deployment
+1. Ensure MongoDB connection string is set for production
+2. Set NODE_ENV=production
+3. Deploy to your preferred hosting service (Heroku, AWS, etc.)
+
+### Frontend Deployment
+1. Build the production bundle:
+   ```
+   npm run build
+   ```
+
+2. Deploy the contents of the `build` folder to a static hosting service
+
 ## 📦 Installation & Setup
 
 ### Prerequisites

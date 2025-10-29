@@ -1,293 +1,179 @@
 const express = require('express');
-const bcrypt = require('bcryptjs');
+const router = express.Router();
 const jwt = require('jsonwebtoken');
-const crypto = require('crypto');
-const nodemailer = require('nodemailer');
-const Joi = require('joi');
+const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const { auth } = require('../middleware/auth');
+const config = require('../config');
 
-const router = express.Router();
-
-// Email transporter configuration
-const transport = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.EMAIL_USER || 'your-email@gmail.com',
-    pass: process.env.EMAIL_PASS || 'your-app-password'
-  }
-});
-
-// Validation schemas
-const registerSchema = Joi.object({
-  email: Joi.string().email().required(),
-  password: Joi.string().min(6).required(),
-  firstName: Joi.string().required(),
-  lastName: Joi.string().required(),
-  department: Joi.string().required(),
-  position: Joi.string().required(),
-  startDate: Joi.date().required(),
-  role: Joi.string().valid('admin', 'hr', 'manager', 'employee').default('employee')
-});
-
-const loginSchema = Joi.object({
-  email: Joi.string().email().required(),
-  password: Joi.string().required()
-});
-
-// Generate JWT token
-const generateToken = (userId) => {
-  return jwt.sign({ userId }, process.env.JWT_SECRET || 'your-secret-key', {
-    expiresIn: '7d'
-  });
-};
-
-// Send OTP email
-const sendOTPEmail = async (email, otp) => {
-  try {
-    await transporter.sendMail({
-      from: process.env.EMAIL_USER,
-      to: email,
-      subject: 'OnboardAI - Email Verification Code',
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2 style="color: #333;">OnboardAI Email Verification</h2>
-          <p>Your verification code is:</p>
-          <div style="background-color: #f4f4f4; padding: 20px; text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 3px; margin: 20px 0;">
-            ${otp}
-          </div>
-          <p>This code will expire in 10 minutes.</p>
-          <p>If you didn't request this code, please ignore this email.</p>
-        </div>
-      `
-    });
-  } catch (error) {
-    console.error('Error sending OTP email:', error);
-    throw new Error('Failed to send verification email');
-  }
-};
-
-// Register new user
-router.post('/register', async (req, res) => {
-  try {
-    const { error, value } = registerSchema.validate(req.body);
-    if (error) {
-      return res.status(400).json({ message: error.details[0].message });
-    }
-
-    const { email, password, firstName, lastName, department, position, startDate, role } = value;
-
-    // Check if user already exists
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
-      return res.status(400).json({ message: 'User already exists' });
-    }
-
-    // Generate OTP
-    const otp = crypto.randomInt(100000, 999999).toString();
-    const emailVerificationExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-
-    // Create user
-    const user = new User({
-      email,
-      password,
-      firstName,
-      lastName,
-      department,
-      position,
-      startDate,
-      role,
-      emailVerificationToken: otp,
-      emailVerificationExpires
-    });
-
-    await user.save();
-
-    // Send OTP email
-    await sendOTPEmail(email, otp);
-
-    res.status(201).json({
-      message: 'User created successfully. Please check your email for verification code.',
-      userId: user._id
-    });
-  } catch (error) {
-    console.error('Registration error:', error);
-    res.status(500).json({ message: 'Registration failed' });
-  }
-});
-
-// Verify email with OTP
-router.post('/verify-email', async (req, res) => {
-  try {
-    const { email, otp } = req.body;
-
-    if (!email || !otp) {
-      return res.status(400).json({ message: 'Email and OTP are required' });
-    }
-
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(400).json({ message: 'User not found' });
-    }
-
-    if (user.isEmailVerified) {
-      return res.status(400).json({ message: 'Email already verified' });
-    }
-
-    if (user.emailVerificationToken !== otp) {
-      return res.status(400).json({ message: 'Invalid verification code' });
-    }
-
-    if (user.emailVerificationExpires < new Date()) {
-      return res.status(400).json({ message: 'Verification code expired' });
-    }
-
-    user.isEmailVerified = true;
-    user.emailVerificationToken = undefined;
-    user.emailVerificationExpires = undefined;
-    await user.save();
-
-    const token = generateToken(user._id);
-
-    res.json({
-      message: 'Email verified successfully',
-      token,
-      user: {
-        id: user._id,
-        email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        role: user.role,
-        department: user.department,
-        position: user.position
-      }
-    });
-  } catch (error) {
-    console.error('Email verification error:', error);
-    res.status(500).json({ message: 'Email verification failed' });
-  }
-});
-
-// Login
+// Login route
 router.post('/login', async (req, res) => {
   try {
-    const { error, value } = loginSchema.validate(req.body);
-    if (error) {
-      return res.status(400).json({ message: error.details[0].message });
+    const { email, password } = req.body;
+
+    // Development mode - use hardcoded credentials
+    if (process.env.NODE_ENV === 'development') {
+      const roles = ['admin', 'hr', 'employee'];
+      const devUser = roles.reduce((found, role) => {
+        const credentials = config.devCredentials[role];
+        if (credentials && credentials.email === email && credentials.password === password) {
+          return {
+            _id: role + '_id', // Unique ID for each role
+            email: credentials.email,
+            name: role.charAt(0).toUpperCase() + role.slice(1),
+            role: role
+          };
+        }
+        return found;
+      }, null);
+
+      if (devUser) {
+        const token = jwt.sign(
+          { 
+            userId: devUser._id,
+            email: devUser.email,
+            role: devUser.role,
+            name: devUser.name
+          },
+          process.env.JWT_SECRET || 'your-secret-key',
+          { expiresIn: '24h' }
+        );
+
+        return res.json({
+          token,
+          user: devUser
+        });
+      }
+
+      return res.status(401).json({ message: 'Invalid credentials' });
     }
 
-    const { email, password } = value;
-
+    // Production mode - check against database
     const user = await User.findOne({ email });
-    if (!user || !user.isActive) {
-      return res.status(400).json({ message: 'Invalid credentials' });
+    if (!user) {
+      return res.status(401).json({ message: 'Invalid credentials' });
     }
 
-    if (!user.isEmailVerified) {
-      return res.status(400).json({ message: 'Please verify your email first' });
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      return res.status(401).json({ message: 'Invalid credentials' });
     }
 
-    const isPasswordValid = await user.comparePassword(password);
-    if (!isPasswordValid) {
-      return res.status(400).json({ message: 'Invalid credentials' });
-    }
-
-    // Update last login
-    user.lastLogin = new Date();
-    await user.save();
-
-    const token = generateToken(user._id);
+    const token = jwt.sign(
+      { userId: user._id },
+      process.env.JWT_SECRET || 'your-secret-key',
+      { expiresIn: '24h' }
+    );
 
     res.json({
-      message: 'Login successful',
       token,
       user: {
-        id: user._id,
+        _id: user._id,
+        name: user.name,
         email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        role: user.role,
-        department: user.department,
-        position: user.position,
-        preferences: user.preferences
+        role: user.role
       }
     });
   } catch (error) {
     console.error('Login error:', error);
-    res.status(500).json({ message: 'Login failed' });
+    res.status(500).json({ message: 'Server error' });
   }
 });
 
-// Resend OTP
-router.post('/resend-otp', async (req, res) => {
+// Register route
+router.post('/register', async (req, res) => {
   try {
-    const { email } = req.body;
+    const { name, email, password, role } = req.body;
 
-    if (!email) {
-      return res.status(400).json({ message: 'Email is required' });
+    if (process.env.NODE_ENV === 'development') {
+      return res.status(403).json({ message: 'Registration disabled in development mode' });
     }
 
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(400).json({ message: 'User not found' });
+    let user = await User.findOne({ email });
+    if (user) {
+      return res.status(400).json({ message: 'User already exists' });
     }
 
-    if (user.isEmailVerified) {
-      return res.status(400).json({ message: 'Email already verified' });
-    }
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
 
-    // Generate new OTP
-    const otp = crypto.randomInt(100000, 999999).toString();
-    user.emailVerificationToken = otp;
-    user.emailVerificationExpires = new Date(Date.now() + 10 * 60 * 1000);
+    user = new User({
+      name,
+      email,
+      password: hashedPassword,
+      role: role || 'employee'
+    });
+
     await user.save();
 
-    await sendOTPEmail(email, otp);
+    const token = jwt.sign(
+      { userId: user._id },
+      process.env.JWT_SECRET || 'your-secret-key',
+      { expiresIn: '24h' }
+    );
 
-    res.json({ message: 'Verification code sent successfully' });
+    res.status(201).json({
+      token,
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role
+      }
+    });
   } catch (error) {
-    console.error('Resend OTP error:', error);
-    res.status(500).json({ message: 'Failed to resend verification code' });
+    console.error('Registration error:', error);
+    res.status(500).json({ message: 'Server error' });
   }
 });
 
-// Get current user
-router.get('/me', auth, async (req, res) => {
-  try {
-    res.json({ user: req.user });
-  } catch (error) {
-    console.error('Get user error:', error);
-    res.status(500).json({ message: 'Failed to get user data' });
-  }
+// Get current user route
+router.get('/me', auth, (req, res) => {
+  res.json({ user: req.user });
 });
 
-// Update user preferences
-router.put('/preferences', auth, async (req, res) => {
+// Update profile route
+router.put('/profile', auth, async (req, res) => {
   try {
-    const { theme, notifications } = req.body;
+    if (process.env.NODE_ENV === 'development') {
+      return res.status(403).json({ message: 'Profile updates disabled in development mode' });
+    }
 
+    const { name, email, currentPassword, newPassword } = req.body;
     const user = await User.findById(req.user._id);
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
-    }
 
-    if (theme) user.preferences.theme = theme;
-    if (notifications) {
-      user.preferences.notifications = { ...user.preferences.notifications, ...notifications };
+    if (name) user.name = name;
+    if (email) user.email = email;
+
+    if (currentPassword && newPassword) {
+      const isMatch = await bcrypt.compare(currentPassword, user.password);
+      if (!isMatch) {
+        return res.status(400).json({ message: 'Current password is incorrect' });
+      }
+
+      const salt = await bcrypt.genSalt(10);
+      user.password = await bcrypt.hash(newPassword, salt);
     }
 
     await user.save();
 
-    res.json({ message: 'Preferences updated successfully', preferences: user.preferences });
+    res.json({
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role
+      }
+    });
   } catch (error) {
-    console.error('Update preferences error:', error);
-    res.status(500).json({ message: 'Failed to update preferences' });
+    console.error('Profile update error:', error);
+    res.status(500).json({ message: 'Server error' });
   }
 });
 
-// Logout (client-side token removal)
+// Logout route (optional, since JWT is stateless)
 router.post('/logout', auth, (req, res) => {
-  res.json({ message: 'Logout successful' });
+  res.json({ message: 'Logged out successfully' });
 });
 
 module.exports = router;

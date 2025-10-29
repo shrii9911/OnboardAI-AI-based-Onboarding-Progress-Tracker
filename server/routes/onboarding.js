@@ -3,7 +3,7 @@ const Joi = require('joi');
 const OnboardingStep = require('../models/OnboardingStep');
 const OnboardingProgress = require('../models/OnboardingProgress');
 const User = require('../models/User');
-const { auth, requireRole } = require('../middleware/auth');
+const { auth, authorize } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -47,7 +47,7 @@ router.get('/steps', auth, async (req, res) => {
 });
 
 // Create new onboarding step
-router.post('/steps', auth, requireRole('admin', 'hr'), async (req, res) => {
+router.post('/steps', auth, authorize(['admin', 'hr']), async (req, res) => {
   try {
     const { error, value } = onboardingStepSchema.validate(req.body);
     if (error) {
@@ -65,7 +65,7 @@ router.post('/steps', auth, requireRole('admin', 'hr'), async (req, res) => {
 });
 
 // Update onboarding step
-router.put('/steps/:id', auth, requireRole('admin', 'hr'), async (req, res) => {
+router.put('/steps/:id', auth, authorize(['admin', 'hr']), async (req, res) => {
   try {
     const { error, value } = onboardingStepSchema.validate(req.body);
     if (error) {
@@ -90,7 +90,7 @@ router.put('/steps/:id', auth, requireRole('admin', 'hr'), async (req, res) => {
 });
 
 // Delete onboarding step
-router.delete('/steps/:id', auth, requireRole('admin', 'hr'), async (req, res) => {
+router.delete('/steps/:id', auth, authorize(['admin', 'hr']), async (req, res) => {
   try {
     const step = await OnboardingStep.findByIdAndUpdate(
       req.params.id,
@@ -110,7 +110,7 @@ router.delete('/steps/:id', auth, requireRole('admin', 'hr'), async (req, res) =
 });
 
 // Assign onboarding steps to user
-router.post('/assign', auth, requireRole('admin', 'hr', 'manager'), async (req, res) => {
+router.post('/assign', auth, authorize(['admin', 'hr', 'manager']), async (req, res) => {
   try {
     const { userId, stepIds, dueDates } = req.body;
 
@@ -213,6 +213,63 @@ router.put('/progress/:id', auth, async (req, res) => {
 // Get dashboard data
 router.get('/dashboard', auth, async (req, res) => {
   try {
+    // For development mode, return mock data
+    if (process.env.NODE_ENV === 'development') {
+      const mockDashboard = {
+        stats: {
+          total: 10,
+          completed: 3,
+          inProgress: 2,
+          pending: 4,
+          overdue: 1,
+          averageCompletionTime: 5 // days
+        },
+        recentActivity: [
+          {
+            id: 1,
+            type: 'completion',
+            onboardingStepId: {
+              title: 'Company Introduction'
+            },
+            user: 'John Doe',
+            date: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+            status: 'completed'
+          },
+          {
+            id: 2,
+            type: 'assignment',
+            onboardingStepId: {
+              title: 'IT Security Training'
+            },
+            user: 'Jane Smith',
+            date: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000),
+            status: 'in_progress'
+          }
+        ],
+        upcomingDeadlines: [
+          {
+            id: 1,
+            onboardingStepId: {
+              title: 'Project Overview'
+            },
+            user: 'John Doe',
+            dueDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
+            status: 'pending'
+          },
+          {
+            id: 2,
+            onboardingStepId: {
+              title: 'Team Meet and Greet'
+            },
+            user: 'Jane Smith',
+            dueDate: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000),
+            status: 'in_progress'
+          }
+        ]
+      };
+      return res.json(mockDashboard);
+    }
+
     const { userId, department, dateRange } = req.query;
     let filter = {};
 
@@ -249,98 +306,20 @@ router.get('/dashboard', auth, async (req, res) => {
       averageCompletionTime: 0
     };
 
-    // Calculate average completion time for completed tasks
-    const completedTasks = progress.filter(p => p.status === 'completed' && p.completedDate);
-    if (completedTasks.length > 0) {
-      const totalTime = completedTasks.reduce((sum, task) => {
-        const timeDiff = task.completedDate - task.createdAt;
-        return sum + (timeDiff / (1000 * 60 * 60 * 24)); // Convert to days
+    // Calculate average completion time
+    const completedSteps = progress.filter(p => p.completedDate);
+    if (completedSteps.length > 0) {
+      const totalDays = completedSteps.reduce((sum, p) => {
+        const days = (p.completedDate - p.createdAt) / (1000 * 60 * 60 * 24);
+        return sum + days;
       }, 0);
-      stats.averageCompletionTime = Math.round(totalTime / completedTasks.length);
+      stats.averageCompletionTime = Math.round(totalDays / completedSteps.length);
     }
 
-    // Get upcoming deadlines
-    const upcomingDeadlines = progress
-      .filter(p => p.status !== 'completed' && p.dueDate > new Date())
-      .sort((a, b) => a.dueDate - b.dueDate)
-      .slice(0, 5);
-
-    res.json({ 
-      stats, 
-      progress: progress.slice(0, 20), // Limit for performance
-      upcomingDeadlines 
-    });
+    res.json({ stats });
   } catch (error) {
-    console.error('Get dashboard data error:', error);
+    console.error('Get dashboard error:', error);
     res.status(500).json({ message: 'Failed to fetch dashboard data' });
-  }
-});
-
-// Get overdue tasks
-router.get('/overdue', auth, async (req, res) => {
-  try {
-    const overdueTasks = await OnboardingProgress.find({
-      status: 'overdue'
-    })
-      .populate('onboardingStepId')
-      .populate('userId', 'firstName lastName email department')
-      .sort({ dueDate: 1 });
-
-    res.json({ overdueTasks });
-  } catch (error) {
-    console.error('Get overdue tasks error:', error);
-    res.status(500).json({ message: 'Failed to fetch overdue tasks' });
-  }
-});
-
-// Get department statistics
-router.get('/department-stats', auth, requireRole('admin', 'hr'), async (req, res) => {
-  try {
-    const stats = await OnboardingProgress.aggregate([
-      {
-        $lookup: {
-          from: 'users',
-          localField: 'userId',
-          foreignField: '_id',
-          as: 'user'
-        }
-      },
-      {
-        $unwind: '$user'
-      },
-      {
-        $group: {
-          _id: '$user.department',
-          totalTasks: { $sum: 1 },
-          completedTasks: {
-            $sum: { $cond: [{ $eq: ['$status', 'completed'] }, 1, 0] }
-          },
-          overdueTasks: {
-            $sum: { $cond: [{ $eq: ['$status', 'overdue'] }, 1, 0] }
-          }
-        }
-      },
-      {
-        $project: {
-          department: '$_id',
-          totalTasks: 1,
-          completedTasks: 1,
-          overdueTasks: 1,
-          completionRate: {
-            $multiply: [
-              { $divide: ['$completedTasks', '$totalTasks'] },
-              100
-            ]
-          }
-        }
-      },
-      { $sort: { completionRate: -1 } }
-    ]);
-
-    res.json({ departmentStats: stats });
-  } catch (error) {
-    console.error('Get department stats error:', error);
-    res.status(500).json({ message: 'Failed to fetch department statistics' });
   }
 });
 
